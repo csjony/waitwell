@@ -9,6 +9,14 @@ const ctx = await browser.newContext({ viewport: { width: 1480, height: 900 } })
 const page = await ctx.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
+page.on("console", (m) => m.type() === "error" && errors.push(`console: ${m.text()}`));
+process.on("unhandledRejection", async (e) => {
+  console.error(e);
+  console.error("page errors:", errors);
+  console.error("page text:", (await page.textContent("body").catch(() => "")).slice(0, 800));
+  await page.screenshot({ path: `${out}/failure.png` }).catch(() => {});
+  process.exit(1);
+});
 
 // Staff side, with the customer's phone next to it.
 await page.goto(`${base}demo/`);
