@@ -16,7 +16,9 @@ export interface Context {
   staffPinHashes: Record<string, string>;
 }
 
-const t = initTRPC.context<Context>().create();
+// The public demo runs this same router in the browser (packages/demo), so it must be allowed
+// outside a server. The API itself still serves it from NestJS.
+const t = initTRPC.context<Context>().create({ allowOutsideOfServer: true });
 
 const CODES = {
   NOT_FOUND: "NOT_FOUND",
