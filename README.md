@@ -19,7 +19,7 @@
 
 </div>
 
-> Portfolio project, built with AI-assisted engineering.. The barbershop, its staff and its customers are made up.
+> Portfolio project, built with AI-assisted engineering. The barbershop, its staff and its customers are made up.
 
 ![Waitwell walkthrough: staff sign in, a customer joins on their phone and asks for a text, staff call them, the phone shows it's their turn, and they're served](docs/walkthrough.gif)
 
