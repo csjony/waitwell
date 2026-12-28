@@ -2,7 +2,7 @@
 const { $trpc, $demo } = useNuxtApp();
 const cfg = useRuntimeConfig().public;
 const staff = useStaff();
-const name = ref("");
+const name = ref($demo ? "Sam" : "");
 const pin = ref($demo ? $demo.pin : "");
 const error = ref("");
 const busy = ref(false);
@@ -25,10 +25,11 @@ async function submit() {
   <form class="login" @submit.prevent="submit">
     <h1>Staff sign-in</h1>
     <p class="muted">Harbour Street Barbers</p>
+    <p v-if="$demo" class="intro">The walk-in queue a barbershop runs on: customers join from their phone, staff call them in, and everyone sees their place and wait update live. Press Sign in, then open the customer's phone view beside it to watch both sides.</p>
     <label>Your name <input v-model="name" required maxlength="30" autocomplete="given-name" /></label>
     <label>Location PIN <input v-model="pin" required inputmode="numeric" type="password" autocomplete="off" /></label>
     <p v-if="$demo" class="hint">Demo PIN: {{ $demo.pin }} (it's public; a real deployment sets its own).</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <button :disabled="busy">{{ busy ? "Signing in…" : "Sign in" }}</button>
+    <button :disabled="busy">{{ busy ? "Signing in…" : $demo ? "Sign in to the demo" : "Sign in" }}</button>
   </form>
 </template>

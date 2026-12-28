@@ -16,9 +16,10 @@ button.small { padding: 4px 10px; font-size: 13px; }
 input { font: inherit; padding: 9px 11px; border: 1px solid #cfd8e3; border-radius: 8px; }
 .error { color: var(--bad); background: #fdeee9; padding: 8px 12px; border-radius: 8px; }
 .demo-bar { background: #fff8e6; border-bottom: 1px solid #f0dfb0; color: #6b5313; padding: 8px 20px; font-size: 13.5px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.login { max-width: 360px; margin: 60px auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 26px; display: flex; flex-direction: column; gap: 12px; }
+.login { max-width: 400px; margin: 60px auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 26px; display: flex; flex-direction: column; gap: 12px; }
 .login label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 14px; }
 .hint { font-size: 13px; color: var(--warn); margin: 0; }
+.login .intro { font-size: 14px; color: var(--muted, #475569); margin: 0; line-height: 1.5; }
 .board { padding: 18px 22px; display: flex; flex-direction: column; gap: 16px; }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .top p { margin: 2px 0 0; font-size: 13px; }
