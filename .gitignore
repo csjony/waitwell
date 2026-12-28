@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.output/
+.nuxt/
+.data/
+site/
+shots/
+www/
+*.log
+.env
+apps/widget/test-results/

@@ -1,0 +1,18 @@
+# Local stack: PostgreSQL and the API, seeded with the made-up barbershop.
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_PASSWORD: waitwell, POSTGRES_DB: waitwell }
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres"], interval: 3s, retries: 20 }
+  api:
+    build: .
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["3000:3000"]
+    environment:
+      DATABASE_URL: postgresql://postgres:waitwell@db:5432/waitwell
+      WAITWELL_SEED_DEMO: "1"
+      # Local-only values. Production needs its own secret (32+ characters) and PINs.
+      WAITWELL_STAFF_SECRET: local-compose-secret-change-me-0123456789
+      WAITWELL_STAFF_PINS: harbour-street:2468
+      WAITWELL_CORS_ORIGINS: http://localhost:3001,http://localhost:5173
+    healthcheck: { test: ["CMD", "wget", "-qO-", "localhost:3000/ready"], interval: 3s, retries: 20 }

@@ -1,0 +1,29 @@
+name: Demo site
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: { group: pages, cancel-in-progress: true }
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run demo
+      - name: Screenshots, checking the page as it goes
+        run: |
+          mkdir -p www && cp -r site www/waitwell
+          npx --yes serve@14 -l 4173 www >/dev/null 2>&1 &
+          cd .github/scripts && npm init -y >/dev/null && npm i playwright@1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          node shots.mjs http://localhost:4173/waitwell/ ../../shots
+      - name: Publish
+        run: |
+          cp -r shots site/shots
+          cd site
+          git init -q -b gh-pages && git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "Demo site from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" gh-pages

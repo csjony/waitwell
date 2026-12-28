@@ -1,0 +1,40 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: waitwell_test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      WAITWELL_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waitwell_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build -w @waitwell/core
+      - name: Type checks (core, demo, API, widget, dashboard)
+        run: npm run typecheck
+      - name: Tests (queue logic, NestJS API on PostgreSQL, widget)
+        run: npm test
+      - name: Builds
+        run: npm run build -w @waitwell/api -w @waitwell/widget -w @waitwell/dashboard
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compose stack comes up and answers
+        run: |
+          docker compose up -d --build --wait
+          curl -fsS localhost:3000/ready
+          curl -fsS "localhost:3000/trpc/location.get?input=%7B%22slug%22%3A%22harbour-street%22%7D" | grep -q "Harbour Street Barbers"
+      - if: failure()
+        run: docker compose logs

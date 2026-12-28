@@ -1,0 +1,24 @@
+{
+  "name": "@waitwell/widget",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@trpc/client": "^11.37.2",
+    "@waitwell/core": "0.1.0",
+    "@waitwell/demo": "0.1.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "jsdom": "^26.0.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.3.0",
+    "vite": "^8.4.6"
+  }
+}

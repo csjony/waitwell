@@ -1,0 +1,17 @@
+{
+  "name": "waitwell",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "build": "npm run build -w @waitwell/core && npm run build -w @waitwell/api -w @waitwell/widget -w @waitwell/dashboard",
+    "test": "npm test -w @waitwell/core -w @waitwell/api -w @waitwell/widget",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "demo": "node scripts/build-demo.mjs"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  },
+  "engines": { "node": ">=22" }
+}
