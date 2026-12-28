@@ -10,14 +10,7 @@ const page = await ctx.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && errors.push(`console: ${m.text()}`));
-process.on("unhandledRejection", async (e) => {
-  console.error(e);
-  console.error("page errors:", errors);
-  console.error("page text:", (await page.textContent("body").catch(() => "")).slice(0, 800));
-  await page.screenshot({ path: `${out}/failure.png` }).catch(() => {});
-  process.exit(1);
-});
-
+try {
 // Staff side, with the customer's phone next to it.
 await page.goto(`${base}demo/`);
 await page.getByRole("button", { name: "Sign in" }).waitFor();
@@ -59,5 +52,12 @@ await mobile.goto(`${base}widget/`);
 await mobile.getByText("Join the line").waitFor();
 await mobile.screenshot({ path: `${out}/widget.png` });
 
-if (errors.length) { console.error(errors); process.exit(1); }
+if (errors.length) throw new Error("errors on the page");
 await browser.close();
+} catch (e) {
+  console.error(e);
+  console.error("page errors:", errors);
+  console.error("page url:", page.url());
+  console.error("page text:", (await page.textContent("body").catch(() => "")).slice(0, 800));
+  process.exit(1);
+}
