@@ -29,7 +29,9 @@ describe("<waitwell-widget demo>", () => {
     input.dispatchEvent(new Event("input"));
     root.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
     const code = await until(() => root.querySelector(".code"));
-    expect(code.textContent).toBe("A7");
+    // The next code of the day: after the six seeded in line and whoever the demo served earlier today.
+    expect(code.textContent).toMatch(/^A\d+$/);
+    expect(Number(code.textContent!.slice(1))).toBeGreaterThanOrEqual(7);
     expect(root.textContent).toContain("5th in line");
     expect(JSON.parse(localStorage.getItem("waitwell:harbour-street")!).secret.length).toBeGreaterThan(16);
 
