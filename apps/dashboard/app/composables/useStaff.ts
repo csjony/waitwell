@@ -13,8 +13,9 @@ export function useStaff() {
       token.value = t;
       name.value = n;
     },
-    signOut() {
+    signOut(byChoice = true) {
       sessionStorage.removeItem(TOKEN_KEY);
+      if (byChoice) sessionStorage.setItem("waitwell-pick", "1");
       token.value = null;
     },
   };

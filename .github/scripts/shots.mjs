@@ -12,7 +12,7 @@ page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && errors.push(`console: ${m.text()}`));
 try {
 // Staff side, with the customer's phone next to it.
-await page.goto(`${base}demo/`);
+await page.goto(`${base}demo/?signin`);
 await page.getByRole("button", { name: "Sign in" }).waitFor();
 await page.getByLabel("Your name").fill("Rui");
 await page.getByRole("button", { name: "Sign in" }).click();

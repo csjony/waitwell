@@ -8,7 +8,7 @@ import {
   randomId, sha256, verifyStaff,
 } from "@waitwell/core";
 
-const KEY = "waitwell-demo-v1";
+const KEY = "waitwell-demo-v2";
 const SECRET = "demo-only-staff-secret";
 const MIN = 60_000;
 
@@ -69,16 +69,44 @@ async function seed(repo: SharedRepo, queue: Queue) {
     ["Leonor", "cut", 6, "waiting", true],
     ["Rafael", "beard", 2, "waiting", false],
   ];
+  // Earlier today: people already served (and one who never came back), so the day's numbers
+  // aren't empty. Each is [name, service, joined minutes ago, waited, in the chair, how it ended].
+  const earlier: [string, string, number, number, number, "done" | "no_show"][] = [
+    ["Beatriz", "cut", 205, 12, 31, "done"],
+    ["Gonçalo", "beard", 190, 18, 14, "done"],
+    ["Carolina", "kids", 168, 15, 22, "done"],
+    ["Afonso", "cut", 150, 21, 29, "done"],
+    ["Sofia", "cut", 128, 0, 0, "no_show"],
+    ["Miguel", "beard", 112, 19, 16, "done"],
+    ["João", "cut", 96, 24, 30, "done"],
+    ["Pedro", "kids", 74, 20, 20, "done"],
+  ];
+  const dayStart = new Date(now).setUTCHours(0, 0, 0, 0);
+  let n = 0;
+  for (const [name, serviceId, ago, waited, chair, status] of earlier) {
+    const joinedAt = now - ago * MIN;
+    if (joinedAt < dayStart) continue;
+    n++;
+    const secret = `demo-secret-e${n}-xxxxxxxxxxx`;
+    await repo.insertTicket({
+      id: randomId(), locationId: DEMO_LOCATION.id, code: `A${n}`, name, partySize: 1, serviceId,
+      phone: null, smsConsent: false, status, joinedAt,
+      notifiedAt: status === "no_show" ? joinedAt + 20 * MIN : null,
+      startedAt: status === "done" ? joinedAt + waited * MIN : null,
+      finishedAt: status === "done" ? joinedAt + (waited + chair) * MIN : joinedAt + 30 * MIN,
+      queueKey: joinedAt, lateCount: 0, secretHash: await sha256(secret), idempotencyKey: `seed-e${n}`, version: 1,
+    });
+  }
   for (const [i, [name, serviceId, ago, status, sms]] of visits.entries()) {
     const secret = `demo-secret-${i}-xxxxxxxxxxxx`;
     await repo.insertTicket({
-      id: randomId(), locationId: DEMO_LOCATION.id, code: `A${i + 1}`, name, partySize: 1, serviceId,
+      id: randomId(), locationId: DEMO_LOCATION.id, code: `A${n + i + 1}`, name, partySize: 1, serviceId,
       phone: sms ? `+44 7700 9004${i}${i}` : null, smsConsent: sms, status, joinedAt: now - ago * MIN - 15 * MIN,
       notifiedAt: null, startedAt: status === "serving" ? now - ago * MIN : null, finishedAt: null,
       queueKey: now - ago * MIN - 15 * MIN, lateCount: 0, secretHash: await sha256(secret), idempotencyKey: `seed-${i}`, version: 1,
     });
   }
-  repo.counters.set(`${DEMO_LOCATION.id}:${new Date(now).toISOString().slice(0, 10)}`, visits.length);
+  repo.counters.set(`${DEMO_LOCATION.id}:${new Date(now).toISOString().slice(0, 10)}`, n + visits.length);
   repo.save();
   void queue;
 }

@@ -17,7 +17,7 @@ onMounted(() => {
     onData: (b) => { board.value = b; },
     onError: (e) => {
       error.value = errorText(e);
-      if (/sign in/i.test(error.value)) staff.signOut();
+      if (/sign in/i.test(error.value)) staff.signOut(false);
     },
   });
 });

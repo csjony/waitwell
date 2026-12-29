@@ -19,13 +19,18 @@ async function submit() {
     busy.value = false;
   }
 }
+// The demo opens already signed in, so a visitor sees the live queue first. Signing out, or
+// ?signin in the address, shows this form instead.
+onMounted(() => {
+  if ($demo && !sessionStorage.getItem("waitwell-pick") && !new URLSearchParams(location.search).has("signin")) submit();
+});
 </script>
 
 <template>
   <form class="login" @submit.prevent="submit">
     <h1>Staff sign-in</h1>
     <p class="muted">Harbour Street Barbers</p>
-    <p v-if="$demo" class="intro">The walk-in queue a barbershop runs on: customers join from their phone, staff call them in, and everyone sees their place and wait update live. Press Sign in, then open the customer's phone view beside it to watch both sides.</p>
+    <p v-if="$demo" class="intro">The walk-in queue a barbershop runs on: customers join from their phone, staff call them in, and everyone sees their place and wait update live. Sign in, then open the customer's phone view beside it to watch both sides.</p>
     <label>Your name <input v-model="name" required maxlength="30" autocomplete="given-name" /></label>
     <label>Location PIN <input v-model="pin" required inputmode="numeric" type="password" autocomplete="off" /></label>
     <p v-if="$demo" class="hint">Demo PIN: {{ $demo.pin }} (it's public; a real deployment sets its own).</p>
