@@ -52,6 +52,20 @@ await mobile.goto(`${base}widget/`);
 await mobile.getByText("Join the line").waitFor();
 await mobile.screenshot({ path: `${out}/widget.png` });
 
+// Back the next day: the demo starts again instead of showing people who have waited since yesterday.
+const again = await (await browser.newContext({ viewport: { width: 1480, height: 900 } })).newPage();
+await again.goto(`${base}demo/`);
+await again.getByRole("heading", { name: /In the chair/ }).waitFor();
+await again.evaluate(() => {
+  const s = JSON.parse(localStorage.getItem("waitwell-demo-v2"));
+  s.savedAt -= 86_400_000;
+  for (const [, t] of s.tickets) for (const k of ["joinedAt", "startedAt", "queueKey"]) if (t[k]) t[k] -= 86_400_000;
+  localStorage.setItem("waitwell-demo-v2", JSON.stringify(s));
+});
+await again.reload();
+await again.getByRole("heading", { name: /In the chair/ }).waitFor();
+if (/2[34] h|\d{4} min/.test(await again.textContent("body"))) throw new Error("yesterday's queue is still there");
+
 if (errors.length) throw new Error("errors on the page");
 await browser.close();
 } catch (e) {

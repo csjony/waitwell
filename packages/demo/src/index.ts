@@ -11,6 +11,8 @@ import {
 const KEY = "waitwell-demo-v2";
 const SECRET = "demo-only-staff-secret";
 const MIN = 60_000;
+// A demo left alone this long starts again, so nobody has "waited 24 hours" when you come back.
+const STALE = 120 * MIN;
 
 class SharedRepo extends MemoryRepo {
   private channel = new BroadcastChannel(KEY);
@@ -18,6 +20,8 @@ class SharedRepo extends MemoryRepo {
 
   constructor() {
     super();
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}").savedAt;
+    if (!(Date.now() - saved < STALE)) localStorage.removeItem(KEY);
     this.load();
     this.channel.onmessage = () => {
       this.load();
@@ -36,6 +40,7 @@ class SharedRepo extends MemoryRepo {
   }
   save() {
     localStorage.setItem(KEY, JSON.stringify({
+      savedAt: Date.now(),
       locations: [...this.locations], tickets: [...this.tickets], stats: [...this.stats], outbox: this.outbox, counters: [...this.counters],
     }));
     this.channel.postMessage("changed");
