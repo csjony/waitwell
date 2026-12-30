@@ -52,19 +52,26 @@ await mobile.goto(`${base}widget/`);
 await mobile.getByText("Join the line").waitFor();
 await mobile.screenshot({ path: `${out}/widget.png` });
 
-// Back the next day: the demo starts again instead of showing people who have waited since yesterday.
+// Coming back: after an hour the queue is as it was left, after a day it starts again. Either way nobody has
+// been waiting since the last visit.
 const again = await (await browser.newContext({ viewport: { width: 1480, height: 900 } })).newPage();
 await again.goto(`${base}demo/`);
 await again.getByRole("heading", { name: /In the chair/ }).waitFor();
-await again.evaluate(() => {
-  const s = JSON.parse(localStorage.getItem("waitwell-demo-v2"));
-  s.savedAt -= 86_400_000;
-  for (const [, t] of s.tickets) for (const k of ["joinedAt", "startedAt", "queueKey"]) if (t[k]) t[k] -= 86_400_000;
-  localStorage.setItem("waitwell-demo-v2", JSON.stringify(s));
-});
-await again.reload();
-await again.getByRole("heading", { name: /In the chair/ }).waitFor();
-if (/2[34] h|\d{4} min/.test(await again.textContent("body"))) throw new Error("yesterday's queue is still there");
+const minutes = async () => [...(await again.locator("article").allInnerTexts()).join(" ").matchAll(/(\d+) min/g)].map((m) => Number(m[1]));
+const longest = Math.max(...(await minutes()));
+for (const away of [3_600_000, 86_400_000]) {
+  await again.evaluate((ms) => {
+    const s = JSON.parse(localStorage.getItem("waitwell-demo-v2"));
+    s.seenAt -= ms;
+    for (const [, t] of s.tickets) for (const k of ["joinedAt", "startedAt", "finishedAt", "notifiedAt", "queueKey"]) if (t[k]) t[k] -= ms;
+    localStorage.setItem("waitwell-demo-v2", JSON.stringify(s));
+  }, away);
+  await again.reload();
+  await again.getByRole("heading", { name: /In the chair/ }).waitFor();
+  await again.locator("article").first().waitFor();
+  const now = Math.max(...(await minutes()));
+  if (now > longest + 1) throw new Error(`back after ${away / 3_600_000} h: someone shows ${now} min, it was ${longest}`);
+}
 
 if (errors.length) throw new Error("errors on the page");
 await browser.close();

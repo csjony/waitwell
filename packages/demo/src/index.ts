@@ -11,8 +11,11 @@ import {
 const KEY = "waitwell-demo-v2";
 const SECRET = "demo-only-staff-secret";
 const MIN = 60_000;
-// A demo left alone this long starts again, so nobody has "waited 24 hours" when you come back.
-const STALE = 120 * MIN;
+// The shop's clock stops while nobody is looking: after a break the queue is as you left it, so nobody has been
+// "68 min in the chair" when you come back. After a long break the day starts again.
+const BREAK = 5 * MIN;
+const STALE = 240 * MIN;
+const TICKET_TIMES = ["joinedAt", "notifiedAt", "startedAt", "finishedAt", "queueKey"] as const;
 
 class SharedRepo extends MemoryRepo {
   private channel = new BroadcastChannel(KEY);
@@ -20,13 +23,45 @@ class SharedRepo extends MemoryRepo {
 
   constructor() {
     super();
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}").savedAt;
-    if (!(Date.now() - saved < STALE)) localStorage.removeItem(KEY);
+    this.resume();
     this.load();
     this.channel.onmessage = () => {
       this.load();
       this.onRemoteChange();
     };
+    // Someone is here while they move, type or press; five quiet minutes count as a break.
+    let last = 0;
+    const here = () => {
+      if (document.hidden || Date.now() - last < 5000) return;
+      last = Date.now();
+      if (this.resume()) {
+        this.load();
+        this.channel.postMessage("changed");
+        this.onRemoteChange();
+      }
+    };
+    for (const e of ["pointermove", "pointerdown", "keydown", "scroll"]) addEventListener(e, here, { passive: true });
+    document.addEventListener("visibilitychange", here);
+  }
+  /** Takes the time nobody was here out of the queue. True when that changed anything. */
+  private resume() {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return false;
+    const now = Date.now();
+    const s = JSON.parse(raw);
+    const away = now - (s.seenAt ?? s.savedAt);
+    s.seenAt = now;
+    const newDay = new Date(now).toISOString().slice(0, 10) !== new Date(now - away).toISOString().slice(0, 10);
+    if (!(away < STALE) || (newDay && away > BREAK)) {
+      localStorage.removeItem(KEY);
+      return false;
+    }
+    if (away > BREAK) {
+      for (const [, t] of s.tickets) for (const k of TICKET_TIMES) if (t[k]) t[k] += away;
+      for (const m of s.outbox) m.createdAt += away;
+    }
+    localStorage.setItem(KEY, JSON.stringify(s));
+    return away > BREAK;
   }
   private load() {
     const raw = localStorage.getItem(KEY);
@@ -40,7 +75,7 @@ class SharedRepo extends MemoryRepo {
   }
   save() {
     localStorage.setItem(KEY, JSON.stringify({
-      savedAt: Date.now(),
+      seenAt: Date.now(),
       locations: [...this.locations], tickets: [...this.tickets], stats: [...this.stats], outbox: this.outbox, counters: [...this.counters],
     }));
     this.channel.postMessage("changed");
