@@ -33,8 +33,9 @@ The [live demo](https://csjony.github.io/waitwell/demo/) puts the staff board an
 
 - **One typed API, end to end.** The tRPC router is the contract: the NestJS server mounts it, the Nuxt dashboard and the Svelte widget call it with full type inference, and live updates are tRPC subscriptions over server-sent events. Change a field and all three fail to compile.
 - **NestJS used for what it's good at:** modules and providers for config, the database pool, the repository and the queue; lifecycle hooks for migrations, seeding and the text outbox; Helmet, CORS and health/readiness endpoints.
-- **Correct under concurrency.** Every ticket update is optimistic (`where version = $n`), so two staff tapping Start on the same person can't both win, ticket numbers are unique under parallel joins, and joins are idempotent per request and rate limited per device.
-- **Privacy by design.** A phone number is kept only while the visit is open (a database check enforces it), staff see only its last two digits, and the outbox redacts it once a text is handed off. Customers reach their ticket with a secret they alone hold; a wrong secret gets the same answer as a missing ticket.
+- **Correct under concurrency.** Changes to one shop's line take turns (a row lock held for one transaction), so two staff can't fill the last chair twice, a call and its text are stored together, and every update also checks the version the person saw. Tests press everything at once on a real PostgreSQL.
+- **Nobody loses their place.** A phone whose join was answered into a dead spot asks again with the same key and gets the same ticket. A server restart or a lost connection leaves the ticket on screen and catches up by itself.
+- **Privacy by design.** A phone number is kept only while the visit is open (a database check enforces it), staff see only its last two digits, and the outbox redacts it once a text is handed off or dropped. A visit nobody closed is closed after twelve hours, so a number can't linger. Staff see only their own shop's line and texts. Customers reach their ticket with a secret they alone hold; a wrong secret gets the same answer as a missing ticket.
 - **Two front ends for two jobs.** The customer side is a Svelte 5 custom element, `<waitwell-widget>`, that drops into any site with one script tag. The staff side is a Nuxt 4 app.
 
 **Code worth reading**
@@ -44,13 +45,13 @@ The [live demo](https://csjony.github.io/waitwell/demo/) puts the staff board an
 | [`packages/core/src/eta.ts`](packages/core/src/eta.ts) | The wait estimate: simulates each chair, uses learned service times (EWMA with outlier clamping), keeps called customers at the front |
 | [`packages/core/src/queue.ts`](packages/core/src/queue.ts) | Every rule of the line: joins, running late, calling, starting, finishing, no-shows, staff limits |
 | [`packages/core/src/router.ts`](packages/core/src/router.ts) | The tRPC router, the staff-session middleware and the live subscriptions |
-| [`apps/api/src/pg-repo.ts`](apps/api/src/pg-repo.ts) | PostgreSQL repository: optimistic updates, migrations under an advisory lock, outbox redaction |
+| [`apps/api/src/pg-repo.ts`](apps/api/src/pg-repo.ts) | PostgreSQL repository: one change to a line at a time, optimistic updates, migrations under an advisory lock, an outbox with retries |
 | [`apps/api/src/queue.module.ts`](apps/api/src/queue.module.ts) | The NestJS wiring: providers, lifecycle hooks, the outbox loop |
 | [`apps/widget/src/Widget.svelte`](apps/widget/src/Widget.svelte) | The customer widget as a custom element |
 | [`apps/dashboard/app/components/Board.vue`](apps/dashboard/app/components/Board.vue) | The staff board, driven by one live subscription |
 | [`packages/demo/src/index.ts`](packages/demo/src/index.ts) | How the demo runs the real router in the browser, shared across tabs and the phone frame |
 
-**Tests:** 28 tests. The queue rules run against an in-memory store; the API tests start the real NestJS app on PostgreSQL and drive it over HTTP with the tRPC client (including two concurrent updates where exactly one must win); the widget test mounts `<waitwell-widget>` and joins the line. CI also builds the Docker image, brings up the compose stack and checks it answers, and the demo build takes the screenshots below, failing if the page doesn't do what this README says.
+**Tests:** 41 tests. The queue rules run against an in-memory store; the API tests start the real NestJS app on PostgreSQL and drive it over HTTP with the tRPC client (including staff who press Start together, the same join sent four times, and two servers draining one outbox); the widget test mounts `<waitwell-widget>` and joins the line. CI also builds the Docker image, brings up the compose stack and checks it answers, and the demo build takes the screenshots below, failing if the page doesn't do what this README says.
 
 ## How it fits together
 
@@ -110,16 +111,17 @@ Embedding the widget on a shop's own site:
 
 | Variable | Meaning |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL connection string. Without it the API keeps the line in memory |
+| `DATABASE_URL` | PostgreSQL connection string. Required in production; without it the API keeps the line in memory |
 | `WAITWELL_STAFF_SECRET` | Signs staff sessions. Required in production, 32+ characters |
-| `WAITWELL_STAFF_PINS` | `slug:pin` pairs, comma separated. Required in production |
+| `WAITWELL_STAFF_PINS` | `slug:pin` pairs, comma separated. Required in production, 6 characters or more |
 | `WAITWELL_CORS_ORIGINS` | Allowed origins for the dashboard and widget |
-| `WAITWELL_SEED_DEMO` | `1` to create the made-up shop |
+| `WAITWELL_SEED_DEMO` | `1` to create the made-up shop. On by default in development, off in production |
 | `WAITWELL_TRUST_PROXY` | `1` behind a reverse proxy, so rate limits see the real client |
 
 ## Limits, honestly
 
-- Texts are simulated: the outbox records what would be sent. Wiring a provider is one function in the outbox worker.
+- Texts are simulated: the outbox records what would be sent. Wiring a provider is one function in the outbox worker, which already retries, gives up after five tries and never texts someone who has left. A crash between the provider's answer and the database could send one text twice; a provider's idempotency key would close that.
+- Wrong PINs pause sign-in for that address, and for the whole shop after thirty in an hour. Someone determined could keep the sign-in page paused; staff already signed in aren't affected.
 - One server process. Live updates use an in-process event bus; a second instance would need PostgreSQL `LISTEN/NOTIFY` or Redis in its place, which the `Bus` interface is shaped for.
 - Staff sign in with a shared location PIN, which suits a small shop. A larger business would want per-person accounts.
 

@@ -61,10 +61,10 @@ const minutes = async () => [...(await again.locator("article").allInnerTexts())
 const longest = Math.max(...(await minutes()));
 for (const away of [3_600_000, 86_400_000]) {
   await again.evaluate((ms) => {
-    const s = JSON.parse(localStorage.getItem("waitwell-demo-v2"));
+    const s = JSON.parse(localStorage.getItem("waitwell-demo-v3"));
     s.seenAt -= ms;
     for (const [, t] of s.tickets) for (const k of ["joinedAt", "startedAt", "finishedAt", "notifiedAt", "queueKey"]) if (t[k]) t[k] -= ms;
-    localStorage.setItem("waitwell-demo-v2", JSON.stringify(s));
+    localStorage.setItem("waitwell-demo-v3", JSON.stringify(s));
   }, away);
   await again.reload();
   await again.getByRole("heading", { name: /In the chair/ }).waitFor();

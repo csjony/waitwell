@@ -1,11 +1,19 @@
-import type { Location, OutboxMessage, ServiceStat, Ticket, TicketStatus } from "./types.js";
+import { type Location, OPEN, type OutboxMessage, type ServiceStat, type Ticket, type TicketStatus } from "./types.js";
 
 /** Storage the queue needs. The API uses PostgreSQL; the demo and tests use memory. */
 export interface Repo {
   getLocation(slug: string): Promise<Location | null>;
   getLocationById(id: string): Promise<Location | null>;
   saveLocation(loc: Location): Promise<void>;
+  /**
+   * Runs one change to a location at a time. Rules that look at the whole line before they write
+   * (is a chair free? what's the next number?) stay true when two people press at once. In
+   * PostgreSQL it is also one transaction: everything in `fn` is stored, or nothing is.
+   */
+  exclusive<T>(locationId: string, fn: (repo: Repo) => Promise<T>): Promise<T>;
   listTickets(locationId: string, statuses: readonly TicketStatus[], since?: number): Promise<Ticket[]>;
+  /** Tickets still open that were joined before a moment, at any location. */
+  listForgotten(before: number): Promise<Ticket[]>;
   getTicket(id: string): Promise<Ticket | null>;
   findByIdempotencyKey(locationId: string, key: string): Promise<Ticket | null>;
   insertTicket(t: Ticket): Promise<void>;
@@ -15,7 +23,8 @@ export interface Repo {
   getStats(locationId: string): Promise<ServiceStat[]>;
   saveStat(stat: ServiceStat): Promise<void>;
   addOutbox(m: OutboxMessage): Promise<void>;
-  listOutbox(ticketId?: string): Promise<OutboxMessage[]>;
+  /** The latest texts to one location's customers, newest first. */
+  listOutbox(locationId: string, since: number, limit: number): Promise<OutboxMessage[]>;
 }
 
 export class MemoryRepo implements Repo {
@@ -24,7 +33,13 @@ export class MemoryRepo implements Repo {
   stats = new Map<string, ServiceStat>();
   outbox: OutboxMessage[] = [];
   counters = new Map<string, number>();
+  private turns = new Map<string, Promise<unknown>>();
 
+  exclusive<T>(locationId: string, fn: (repo: Repo) => Promise<T>): Promise<T> {
+    const turn = (this.turns.get(locationId) ?? Promise.resolve()).then(() => fn(this));
+    this.turns.set(locationId, turn.catch(() => {}));
+    return turn;
+  }
   async getLocation(slug: string) {
     return structuredClone([...this.locations.values()].find((l) => l.slug === slug) ?? null);
   }
@@ -39,6 +54,9 @@ export class MemoryRepo implements Repo {
     return [...this.tickets.values()]
       .filter((t) => t.locationId === locationId && statuses.includes(t.status) && t.joinedAt >= since)
       .map((t) => structuredClone(t));
+  }
+  async listForgotten(before: number) {
+    return [...this.tickets.values()].filter((t) => OPEN.includes(t.status) && t.joinedAt < before).map((t) => structuredClone(t));
   }
   async getTicket(id: string) {
     const t = this.tickets.get(id);
@@ -73,7 +91,11 @@ export class MemoryRepo implements Repo {
   async addOutbox(m: OutboxMessage) {
     this.outbox.push({ ...m });
   }
-  async listOutbox(ticketId?: string) {
-    return this.outbox.filter((m) => !ticketId || m.ticketId === ticketId).map((m) => ({ ...m }));
+  async listOutbox(locationId: string, since: number, limit: number) {
+    return this.outbox
+      .filter((m) => m.createdAt >= since && this.tickets.get(m.ticketId)?.locationId === locationId)
+      .slice(-limit)
+      .reverse()
+      .map((m) => ({ ...m }));
   }
 }

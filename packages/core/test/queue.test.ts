@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createCaller } from "../src/index.js";
+import { DEMO_LOCATION, DEMO_PIN, createCaller, verifyStaff } from "../src/index.js";
 import { MIN, setup } from "./helpers.js";
 
 describe("joining and waiting", () => {
@@ -36,11 +36,15 @@ describe("joining and waiting", () => {
   it("is idempotent per request and rate limited per device", async () => {
     const { ctx, slug } = await setup();
     const c = createCaller(ctx({ deviceKey: "same" }));
-    const input = { slug, name: "Ana", serviceId: "cut", partySize: 1, smsConsent: false, idempotencyKey: "retry-1234" };
-    await c.queue.join(input);
-    await expect(c.queue.join(input)).rejects.toMatchObject({ code: "CONFLICT" });
-    for (let i = 0; i < 4; i++) await c.queue.join({ ...input, idempotencyKey: `retry-x${i}xxxx` });
-    await expect(c.queue.join({ ...input, idempotencyKey: "retry-last" })).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
+    const input = { slug, name: "Ana", serviceId: "cut", partySize: 1, smsConsent: false, idempotencyKey: "a-key-the-phone-made" };
+    const first = await c.queue.join(input);
+    // The answer got lost and the phone asks again: the same ticket, with a link that works.
+    const second = await c.queue.join(input);
+    expect([second.ticket.id, second.secret]).toEqual([first.ticket.id, first.secret]);
+    expect((await c.ticket.status({ ticketId: second.ticket.id, secret: second.secret })).position).toBe(1);
+    for (let i = 0; i < 19; i++) await c.queue.join({ ...input, idempotencyKey: `another-customer-${i}` });
+    await expect(c.queue.join({ ...input, idempotencyKey: "one-too-many-here" })).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
+    await expect(c.queue.join({ ...input, idempotencyKey: "guessable" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
   it("lets customers push back twice and leave", async () => {
@@ -114,16 +118,70 @@ describe("staff", () => {
     await join("Ana", "cut", { phone: "+44 7700 900123", smsConsent: true });
     let t = (await staff.staff.board({ slug })).tickets[0]!;
     await expect(staff.staff.noShow({ slug, ticketId: t.id, version: t.version })).rejects.toThrow("waiting");
-    await staff.staff.notify({ slug, ticketId: t.id, version: t.version });
-    clock.now += 11 * MIN;
+    const called = await staff.staff.notify({ slug, ticketId: t.id, version: t.version });
+    clock.now += 4 * MIN;
+    await expect(staff.staff.noShow({ slug, ticketId: t.id, version: called })).rejects.toThrow("still has 6");
+    clock.now += 7 * MIN;
     t = (await staff.staff.board({ slug })).tickets[0]!;
     expect(t.overdue).toBe(true);
     await staff.staff.noShow({ slug, ticketId: t.id, version: t.version });
     expect((await repo.getTicket(t.id))!.phone).toBeNull();
   });
+
+  it("keeps to the staff on duty when two start someone at the same moment", async () => {
+    const { staff, join, slug } = await setup();
+    for (const n of ["Ana", "Bo", "Cy", "Di"]) await join(n);
+    const ts = (await staff.staff.board({ slug })).tickets;
+    const started = await Promise.allSettled(ts.map((t) => staff.staff.start({ slug, ticketId: t.id, version: t.version })));
+    expect(started.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+  });
+
+  it("shows only this shop's texts", async () => {
+    const { staff, join, slug, repo, queue, clock } = await setup();
+    await repo.saveLocation({ ...DEMO_LOCATION, id: "loc_other", slug: "other-shop", name: "Other shop" });
+    const input = { slug: "other-shop", name: "Secret Customer", serviceId: "cut", partySize: 1, smsConsent: true, phone: "+44 7700 900111", idempotencyKey: "other-shop-customer" };
+    const { ticket } = await queue.join(input, "x", clock.now);
+    await queue.notify("other-shop", ticket.id, 1, clock.now);
+    await join("Ana");
+    expect(JSON.stringify(await staff.staff.board({ slug }))).not.toContain("Secret Customer");
+    expect((await queue.board("other-shop", clock.now)).outbox).toHaveLength(1);
+  });
+
+  it("pauses after wrong PINs from one address, and from many at one shop", async () => {
+    const { ctx, clock, slug } = await setup();
+    const from = (deviceKey: string) => createCaller(ctx({ deviceKey })).staff;
+    const wrong = (d: string) => from(d).login({ slug, name: "x", pin: "0000" });
+    for (let i = 0; i < 5; i++) await expect(wrong("a")).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(from("a").login({ slug, name: "Rui", pin: DEMO_PIN })).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
+    await from("b").login({ slug, name: "Rui", pin: DEMO_PIN });
+    clock.now += 11 * MIN;
+    await from("a").login({ slug, name: "Rui", pin: DEMO_PIN });
+    for (let i = 0; i < 25; i++) await wrong(`net-${i}`).catch(() => {});
+    await expect(wrong("fresh")).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
+  });
+
+  it("closes a visit nobody closed, and forgets its phone number", async () => {
+    const { staff, join, clock, slug, repo, queue } = await setup();
+    const a = await join("Ana", "cut", { phone: "+44 7700 900123", smsConsent: true });
+    clock.now += 11 * 60 * MIN;
+    expect(await queue.closeForgotten(clock.now)).toBe(0);
+    clock.now += 2 * 60 * MIN;
+    expect(await queue.closeForgotten(clock.now)).toBe(1);
+    expect(await repo.getTicket(a.ticket.id)).toMatchObject({ status: "left", phone: null });
+    expect((await staff.staff.board({ slug })).tickets).toHaveLength(0);
+  });
 });
 
 describe("live updates", () => {
+  it("stops when the staff session runs out", async () => {
+    const { staff, join, clock, slug } = await setup();
+    const it = (await staff.staff.watch({ slug }))[Symbol.asyncIterator]();
+    await it.next();
+    clock.now += 13 * 60 * MIN;
+    await join("Ana");
+    await expect(it.next()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  });
+
   it("pushes a new board when the line changes", async () => {
     const { staff, join, slug } = await setup();
     const ac = new AbortController();
@@ -134,4 +192,8 @@ describe("live updates", () => {
     ac.abort();
     await it.return?.();
   });
+});
+
+it("a mangled staff token is no session, not an error", async () => {
+  for (const t of ["", "x", "a.b", "%%%.###", `${"a".repeat(20)}.${"b".repeat(43)}`]) expect(await verifyStaff(t, "secret", 0)).toBeNull();
 });

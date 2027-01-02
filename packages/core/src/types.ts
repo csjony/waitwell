@@ -49,6 +49,7 @@ export interface Ticket {
   lateCount: number;
   /** SHA-256 of the customer's secret link token. */
   secretHash: string;
+  /** SHA-256 of the key the customer's device made for this join. */
   idempotencyKey: string;
   version: number;
 }
@@ -81,7 +82,11 @@ export const JoinInput = z.object({
     .regex(/^\+?[0-9 ()-]{7,20}$/, "Enter a phone number with country code")
     .optional(),
   smsConsent: z.boolean().default(false),
-  idempotencyKey: z.string().min(8).max(64),
+  /**
+   * Made by the customer's device, new for each join and repeated when it tries again. Whoever
+   * holds it gets the ticket, so it has to be as hard to guess as the ticket's own secret.
+   */
+  idempotencyKey: z.string().min(16).max(64),
 });
 export type JoinInput = z.infer<typeof JoinInput>;
 

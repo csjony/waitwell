@@ -12,16 +12,17 @@ export const POOL = Symbol("POOL");
 
 const MIGRATIONS = fileURLToPath(new URL("../migrations", import.meta.url));
 
-/** Starts the database, runs migrations, seeds the demo location, and drains the SMS outbox. */
+/** Starts the database, runs migrations, seeds the demo location, and drains the SMS outbox and closes forgotten visits. */
 @Injectable()
 export class Lifecycle implements OnModuleInit, OnApplicationShutdown {
   private log = new Logger("waitwell");
-  private timer?: NodeJS.Timeout;
+  private timers: NodeJS.Timeout[] = [];
 
   constructor(
     @Inject(CONFIG) private config: Config,
     @Inject(REPO) private repo: Repo,
     @Inject(POOL) private pool: pg.Pool | null,
+    @Inject(QUEUE) private queue: Queue,
   ) {}
 
   async onModuleInit() {
@@ -36,16 +37,27 @@ export class Lifecycle implements OnModuleInit, OnApplicationShutdown {
     }
     if (this.repo instanceof PgRepo) {
       const repo = this.repo;
-      this.timer = setInterval(() => {
-        repo
-          .drainOutbox(Date.now(), async (_to, body) => this.log.log(`SMS (simulated): ${body}`))
-          .catch((e) => this.log.error(e));
-      }, 5000);
+      let draining = false;
+      this.every(5000, async () => {
+        if (draining) return;
+        draining = true;
+        await repo.drainOutbox(Date.now(), async (to) => this.log.log(`SMS (simulated) to ••${to.slice(-2)}`)).finally(() => (draining = false));
+      });
     }
+    const tidy = async () => {
+      const n = await this.queue.closeForgotten(Date.now());
+      if (n) this.log.log(`Closed ${n} visits left open`);
+    };
+    await tidy();
+    this.every(10 * 60_000, tidy);
+  }
+
+  private every(ms: number, fn: () => Promise<void>) {
+    this.timers.push(setInterval(() => void fn().catch((e) => this.log.error(e)), ms));
   }
 
   async onApplicationShutdown() {
-    clearInterval(this.timer);
+    this.timers.forEach(clearInterval);
     await this.pool?.end();
   }
 }

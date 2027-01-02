@@ -22,6 +22,8 @@
   let ticket = $state<PublicTicket | null>(null);
   let error = $state("");
   let busy = $state(false);
+  let offline = $state(false);
+  let leaving = $state(false);
   let now = $state(Date.now());
 
   let name = $state("");
@@ -33,6 +35,7 @@
   const storeKey = () => `waitwell:${location}`;
   let unsub: { unsubscribe(): void } | null = null;
   let tick: ReturnType<typeof setInterval>;
+  let again: ReturnType<typeof setTimeout>;
 
   function saved(): { ticketId: string; secret: string } | null {
     try { return JSON.parse(localStorage.getItem(storeKey()) ?? "null"); } catch { return null; }
@@ -40,10 +43,29 @@
 
   function watch(ref: { ticketId: string; secret: string }) {
     unsub?.unsubscribe();
+    clearTimeout(again);
     unsub = client!.ticket.watch.subscribe(ref, {
-      onData: (t) => { ticket = t; },
-      onError: () => { localStorage.removeItem(storeKey()); ticket = null; },
+      onData: (t) => { ticket = t; offline = false; },
+      onError: (e) => {
+        // Only the server saying "no such ticket" ends it. A restart or a dead spot must not cost
+        // anyone their place: keep the ticket on screen and try again.
+        if (e.data?.code === "NOT_FOUND") {
+          localStorage.removeItem(storeKey());
+          ticket = null;
+        } else {
+          offline = true;
+          again = setTimeout(() => watch(ref), 5000);
+        }
+      },
     });
+  }
+
+  /** The same key until a join is answered, so a second try gets the same ticket, not a second one. */
+  function joinKey(): string {
+    const k = `${storeKey()}:joining`;
+    const key = localStorage.getItem(k) ?? crypto.randomUUID();
+    localStorage.setItem(k, key);
+    return key;
   }
 
   async function refreshLocation() {
@@ -62,7 +84,7 @@
       error = "Couldn't reach the waitlist. Please ask at the desk.";
     }
   });
-  onDestroy(() => { unsub?.unsubscribe(); clearInterval(tick); });
+  onDestroy(() => { unsub?.unsubscribe(); clearInterval(tick); clearTimeout(again); });
 
   async function join(e: SubmitEvent) {
     e.preventDefault();
@@ -71,10 +93,11 @@
     try {
       const res = await client!.queue.join.mutate({
         slug: location, name, serviceId, partySize, smsConsent: sms, phone: sms && phone ? phone : undefined,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: joinKey(),
       });
       const ref = { ticketId: res.ticket.id, secret: res.secret };
       localStorage.setItem(storeKey(), JSON.stringify(ref));
+      localStorage.removeItem(`${storeKey()}:joining`);
       ticket = res.ticket;
       watch(ref);
     } catch (err) {
@@ -95,10 +118,12 @@
       error = message(err);
     } finally {
       busy = false;
+      leaving = false;
     }
   }
 
   function startOver() {
+    clearTimeout(again);
     localStorage.removeItem(storeKey());
     unsub?.unsubscribe();
     ticket = null;
@@ -123,12 +148,23 @@
 <section class="ww" aria-live="polite">
   {#if loc}
     <header>
-      <div class="name">{loc.name}</div>
+      <h1 class="name">{loc.name}</h1>
       <div class="state {loc.open ? 'open' : 'closed'}">{loc.open ? "Taking walk-ins" : "Not taking walk-ins"}</div>
     </header>
   {/if}
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if offline && ticket}<p class="note">No connection just now. Your place is safe; this page catches up by itself.</p>{/if}
+
+  {#snippet leave(label: string)}
+    {#if leaving}
+      <p class="muted">Give up your place? You'd have to join again at the end.</p>
+      <button class="danger" onclick={() => act("leave")} disabled={busy}>Yes, leave the line</button>
+      <button class="ghost" onclick={() => (leaving = false)} disabled={busy}>Keep my place</button>
+    {:else}
+      <button class="ghost" onclick={() => (leaving = true)} disabled={busy}>{label}</button>
+    {/if}
+  {/snippet}
 
   {#if ticket}
     <div class="ticket status-{ticket.status}">
@@ -139,12 +175,12 @@
         <p class="muted">{ticket.serviceName} for {ticket.name}. You can wait wherever you like; we'll update this page as the line moves.</p>
         <div class="actions">
           <button onclick={() => act("runLate")} disabled={busy || !ticket.canRunLate}>I'm running late (+10 min)</button>
-          <button class="ghost" onclick={() => act("leave")} disabled={busy}>Leave the line</button>
+          {@render leave("Leave the line")}
         </div>
       {:else if ticket.status === "notified"}
         <p class="big">It's your turn</p>
         <p>Please come in {arriveLeft != null && arriveLeft > 0 ? `within ${arriveLeft} min (by ${formatClock(ticket.arriveByMs)})` : "now"} and show your number.</p>
-        <div class="actions"><button class="ghost" onclick={() => act("leave")} disabled={busy}>I can't make it</button></div>
+        <div class="actions">{@render leave("I can't make it")}</div>
       {:else if ticket.status === "serving"}
         <p class="big">You're in the chair</p>
         <p class="muted">Enjoy your {ticket.serviceName.toLowerCase()}.</p>
@@ -182,7 +218,7 @@
 <style>
   .ww { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #18202a; max-width: 380px; margin: 0 auto; padding: 18px; }
   header { margin-bottom: 14px; }
-  .name { font-weight: 700; font-size: 19px; }
+  .name { margin: 0; font-weight: 700; font-size: 19px; }
   .state { font-size: 13px; margin-top: 2px; }
   .state.open { color: #16794a; }
   .state.closed { color: #a4361b; }
@@ -206,5 +242,7 @@
   p { margin: 0; }
   .muted { color: #5b6b7c; }
   .small { font-size: 12.5px; }
+  button.danger { background: #a4361b; }
+  .note { color: #6b4a00; background: #fff8e6; padding: 10px 12px; border-radius: 10px; margin-bottom: 10px; }
   .error { color: #a4361b; background: #fdeee9; padding: 10px 12px; border-radius: 10px; margin-bottom: 10px; }
 </style>

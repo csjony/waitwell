@@ -7,6 +7,7 @@ export default defineNuxtConfig({
   app: {
     baseURL: process.env.NUXT_APP_BASE_URL ?? "/",
     head: {
+      htmlAttrs: { lang: "en" },
       title: "Waitwell staff dashboard",
       meta: [{ name: "viewport", content: "width=device-width, initial-scale=1" }],
     },
@@ -16,7 +17,7 @@ export default defineNuxtConfig({
     public: {
       apiBase: process.env.WAITWELL_API ?? "http://localhost:3000",
       demo: process.env.WAITWELL_DEMO === "1",
-      slug: "harbour-street",
+      slug: process.env.WAITWELL_LOCATION ?? "harbour-street",
     },
   },
   typescript: { strict: true },

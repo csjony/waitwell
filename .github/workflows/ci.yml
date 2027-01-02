@@ -19,6 +19,8 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - name: No known vulnerable packages
+        run: npm audit --audit-level=moderate
       - run: npm run build -w @waitwell/core
       - name: Type checks (core, demo, API, widget, dashboard)
         run: npm run typecheck

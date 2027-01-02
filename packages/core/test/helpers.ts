@@ -18,7 +18,7 @@ export async function setup(start = Date.UTC(2026, 11, 14, 10, 0)) {
   let n = 0;
   const join = (name: string, serviceId = "cut", extra: Record<string, unknown> = {}, device = `d${n}`) =>
     createCaller(ctx({ deviceKey: device })).queue.join({
-      slug: DEMO_LOCATION.slug, name, serviceId, partySize: 1, smsConsent: false, idempotencyKey: `key-${name}-${n++}-abcdef`, ...extra,
+      slug: DEMO_LOCATION.slug, name, serviceId, partySize: 1, smsConsent: false, idempotencyKey: `key-${name}-${n++}-abcdefghij`, ...extra,
     });
   return { repo, queue, clock, ctx, anon, staff, join, slug: DEMO_LOCATION.slug };
 }

@@ -1,4 +1,5 @@
 export * from "./types.js";
+export * from "./day.js";
 export * from "./eta.js";
 export * from "./store.js";
 export * from "./crypto.js";

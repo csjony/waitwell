@@ -8,10 +8,6 @@ function b64url(bytes: Uint8Array): string {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export function randomToken(bytes = 24): string {
-  return b64url(crypto.getRandomValues(new Uint8Array(bytes)));
-}
-
 export function randomId(): string {
   return crypto.randomUUID();
 }
@@ -23,6 +19,16 @@ export async function sha256(text: string): Promise<string> {
 
 async function hmacKey(secret: string) {
   return crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+
+/**
+ * The secret in a customer's link. It follows from the key their device made, so a device that
+ * never heard the answer to its join can ask again and get the same link, while the server
+ * stores only hashes of both.
+ */
+export async function ticketSecret(joinKey: string, ticketId: string): Promise<string> {
+  const mac = await crypto.subtle.sign("HMAC", await hmacKey(joinKey), enc.encode(`ticket:${ticketId}`));
+  return b64url(new Uint8Array(mac));
 }
 
 export interface StaffClaims {
@@ -40,7 +46,7 @@ export async function signStaff(claims: StaffClaims, secret: string): Promise<st
 
 export async function verifyStaff(token: string, secret: string, now: number): Promise<StaffClaims | null> {
   const [body, sig] = token.split(".");
-  if (!body || !sig) return null;
+  if (!body || !sig || !/^[\w-]+\.[\w-]+$/.test(token) || sig.length !== 43) return null;
   const raw = Uint8Array.from(atob(sig.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   // crypto.subtle.verify compares in constant time.
   const ok = await crypto.subtle.verify("HMAC", await hmacKey(secret), raw, enc.encode(body));

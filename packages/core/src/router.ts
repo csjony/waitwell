@@ -50,6 +50,11 @@ const staffProcedure = publicProcedure.use(async ({ ctx, next, getRawInput }) =>
 
 const slugOnly = z.object({ slug: z.string().min(1) });
 
+/** A session can run out while its board is open on the wall; the next change must not show. */
+function stillSignedIn(ctx: { staff: StaffClaims; now: () => number }) {
+  if (ctx.staff.exp <= ctx.now()) throw new TRPCError({ code: "UNAUTHORIZED", message: "Sign in as staff" });
+}
+
 /**
  * Yields a value now and again whenever the location's line changes, plus a heartbeat so wait
  * times keep counting down, until the client goes away.
@@ -114,13 +119,14 @@ export const appRouter = t.router({
 
   staff: t.router({
     login: publicProcedure
-      .input(z.object({ slug: z.string(), name: z.string().trim().min(1).max(30), pin: z.string().min(4).max(12) }))
+      .input(z.object({ slug: z.string().min(1).max(60), name: z.string().trim().min(1).max(30), pin: z.string().min(4).max(12) }))
       .mutation(async ({ ctx, input }) => {
-        const expected = ctx.staffPinHashes[input.slug];
-        if (!expected || !ctx.queue.limiter.take(`login:${ctx.deviceKey}`, ctx.now())) {
-          throw new TRPCError({ code: "UNAUTHORIZED", message: "Wrong location or PIN" });
+        if (ctx.queue.pinPaused(input.slug, ctx.deviceKey, ctx.now())) {
+          throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Too many wrong PINs; wait a few minutes and try again" });
         }
+        const expected = Object.hasOwn(ctx.staffPinHashes, input.slug) ? ctx.staffPinHashes[input.slug]! : "";
         if (!sameDigest(expected, await sha256(`${input.slug}:${input.pin}`))) {
+          ctx.queue.wrongPin(input.slug, ctx.deviceKey, ctx.now());
           throw new TRPCError({ code: "UNAUTHORIZED", message: "Wrong location or PIN" });
         }
         const exp = ctx.now() + 12 * 3600_000;
@@ -129,7 +135,10 @@ export const appRouter = t.router({
     board: staffProcedure.input(slugOnly).query(({ ctx, input }) => ctx.queue.board(input.slug, ctx.now())),
     watch: staffProcedure.input(slugOnly).subscription(async function* ({ ctx, input, signal }): AsyncGenerator<Board> {
       const loc = await ctx.queue.location(input.slug);
-      yield* live(ctx.queue, loc.id, () => ctx.queue.board(input.slug, ctx.now()), signal);
+      yield* live(ctx.queue, loc.id, () => {
+        stillSignedIn(ctx);
+        return ctx.queue.board(input.slug, ctx.now());
+      }, signal);
     }),
     notify: staffProcedure.input(StaffAction.extend(slugOnly.shape)).mutation(({ ctx, input }) =>
       ctx.queue.notify(input.slug, input.ticketId, input.version, ctx.now())),

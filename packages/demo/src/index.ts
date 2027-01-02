@@ -5,16 +5,17 @@
 import { unstable_localLink, type TRPCLink } from "@trpc/client";
 import {
   type AppRouter, type Context, DEMO_LOCATION, DEMO_PIN, type Location, MemoryRepo, Queue, appRouter, pinHash,
-  randomId, sha256, verifyStaff,
+  dayStart as startOfDay, localDay, randomId, sha256, verifyStaff, type Repo,
 } from "@waitwell/core";
 
-const KEY = "waitwell-demo-v2";
+const KEY = "waitwell-demo-v3";
 const SECRET = "demo-only-staff-secret";
 const MIN = 60_000;
 // The shop's clock stops while nobody is looking: after a break the queue is as you left it, so nobody has been
 // "68 min in the chair" when you come back. After a long break the day starts again.
 const BREAK = 5 * MIN;
 const STALE = 240 * MIN;
+const TZ = DEMO_LOCATION.timezone;
 const TICKET_TIMES = ["joinedAt", "notifiedAt", "startedAt", "finishedAt", "queueKey"] as const;
 
 class SharedRepo extends MemoryRepo {
@@ -51,7 +52,7 @@ class SharedRepo extends MemoryRepo {
     const s = JSON.parse(raw);
     const away = now - (s.seenAt ?? s.savedAt);
     s.seenAt = now;
-    const newDay = new Date(now).toISOString().slice(0, 10) !== new Date(now - away).toISOString().slice(0, 10);
+    const newDay = localDay(now, TZ) !== localDay(now - away, TZ);
     if (!(away < STALE) || (newDay && away > BREAK)) {
       localStorage.removeItem(KEY);
       return false;
@@ -79,6 +80,11 @@ class SharedRepo extends MemoryRepo {
       locations: [...this.locations], tickets: [...this.tickets], stats: [...this.stats], outbox: this.outbox, counters: [...this.counters],
     }));
     this.channel.postMessage("changed");
+  }
+  // The staff board and the phone are two pages on one store, so a change holds a lock between them.
+  override exclusive<T>(locationId: string, fn: (repo: Repo) => Promise<T>): Promise<T> {
+    const run = () => super.exclusive(locationId, fn);
+    return navigator.locks ? (navigator.locks.request(KEY, run) as Promise<T>) : run();
   }
   // Read fresh before each call so two frames never act on stale state.
   override async getTicket(id: string) { this.load(); return super.getTicket(id); }
@@ -121,7 +127,7 @@ async function seed(repo: SharedRepo, queue: Queue) {
     ["João", "cut", 96, 24, 30, "done"],
     ["Pedro", "kids", 74, 20, 20, "done"],
   ];
-  const dayStart = new Date(now).setUTCHours(0, 0, 0, 0);
+  const dayStart = startOfDay(now, TZ);
   let n = 0;
   for (const [name, serviceId, ago, waited, chair, status] of earlier) {
     const joinedAt = now - ago * MIN;
@@ -146,7 +152,7 @@ async function seed(repo: SharedRepo, queue: Queue) {
       queueKey: now - ago * MIN - 15 * MIN, lateCount: 0, secretHash: await sha256(secret), idempotencyKey: `seed-${i}`, version: 1,
     });
   }
-  repo.counters.set(`${DEMO_LOCATION.id}:${new Date(now).toISOString().slice(0, 10)}`, n + visits.length);
+  repo.counters.set(`${DEMO_LOCATION.id}:${localDay(now, TZ)}`, n + visits.length);
   repo.save();
   void queue;
 }

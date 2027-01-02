@@ -98,6 +98,9 @@ describe(`the API (${DB ? "PostgreSQL" : "in-memory"})`, () => {
     tsub.unsubscribe();
     expect(ticketWatch).toEqual(["waiting", "notified"]);
 
+    // The staff token in a header that isn't one: signed out, not a server error.
+    await expect(client("not.a-token").staff.board.query({ slug: "harbour-street" })).rejects.toMatchObject({ data: { code: "UNAUTHORIZED" } });
+
     const v2 = await staff.staff.start.mutate({ slug: "harbour-street", ticketId: t.id, version: v });
     await staff.staff.finish.mutate({ slug: "harbour-street", ticketId: t.id, version: v2 });
     const done = await anon.ticket.status.query({ ticketId: joined.ticket.id, secret: joined.secret });

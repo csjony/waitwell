@@ -35,7 +35,12 @@ describe("<waitwell-widget demo>", () => {
     expect(root.textContent).toContain("5th in line");
     expect(JSON.parse(localStorage.getItem("waitwell:harbour-street")!).secret.length).toBeGreaterThan(16);
 
+    expect(localStorage.getItem("waitwell:harbour-street:joining")).toBeNull();
+
     root.querySelector<HTMLButtonElement>(".actions button.ghost")!.click();
+    const sure = await until(() => root.querySelector<HTMLButtonElement>(".actions button.danger"));
+    expect(root.textContent).toContain("5th in line"); // still there until they say so twice
+    sure.click();
     await until(() => root.textContent?.includes("You've left the line"));
     expect(root.querySelector(".actions button")!.textContent).toBe("Join again");
     el.remove();

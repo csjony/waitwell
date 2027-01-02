@@ -13,5 +13,10 @@
     "typescript": "~6.0.3",
     "vitest": "^5.1.2"
   },
-  "engines": { "node": ">=22" }
+  "engines": { "node": ">=22" },
+  "overrides": {
+    "glob": "^15.0.21",
+    "minimatch": "^11.0.33",
+    "tar": "^8.2.5"
+  }
 }
